@@ -43,10 +43,12 @@ try {
     if (Test-Path $neu) { Remove-Item $f.FullName }
     # Erwartungshorizont im selben Ordner auf die neue Datei umstellen
     Get-ChildItem -Path $f.DirectoryName -Filter "*Erwartungshorizont*.xlsx" | ForEach-Object {
-      $eh = $xl.Workbooks.Open($_.FullName, 0)
-      $links = $eh.LinkSources(1)
-      if ($links) { foreach ($l in $links) { if ($l -like "*$($f.BaseName).xlsx") { $eh.ChangeLink($l, $neu, 1) } } }
-      $eh.Save(); $eh.Close($false)
+      try {
+        $eh = $xl.Workbooks.Open($_.FullName, 0)
+        $links = $eh.LinkSources(1)
+        if ($links) { foreach ($l in $links) { if ($l -like "*$($f.BaseName).xlsx") { $eh.ChangeLink($l, $neu, 1) } } }
+        $eh.Save(); $eh.Close($false)
+      } catch { Write-Output "Hinweis: Verknüpfung in $($_.Name) bitte von Hand umstellen (Daten > Verknüpfungen bearbeiten)." }
     }
     Write-Output "eingerichtet: $neu"
   }
