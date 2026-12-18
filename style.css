@@ -78,3 +78,7 @@ th{color:var(--mute);font-weight:500}
 .att.big button{width:auto;min-width:104px;padding:0 18px;font-size:17px;font-weight:600}
 @media(max-width:420px){.att.big button{min-width:86px;padding:0 12px}}
 .seg button{white-space:nowrap;letter-spacing:0}
+.mrow{grid-template-columns:minmax(0,1fr);gap:10px;padding:14px 0}
+.macts{display:flex;flex-wrap:wrap;gap:8px}
+.macts button{flex:1 1 180px}
+.ghost.neg{color:var(--negink);border-color:var(--neg)}

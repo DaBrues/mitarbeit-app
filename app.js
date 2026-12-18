@@ -182,10 +182,10 @@ function manage() {
   <div class="top"><button class="back" id="back">‹ Zurück</button><span class="pill">Kurse &amp; Einstellungen</span></div>
   <h1>Kurse</h1>
   <div class="list" style="margin-top:14px">${S.courses.map(c => `
-    <div class="row"><div class="name"><b>${esc(c.kurs)}</b><small>${esc(c.datei)} · eingelesen am ${esc(c.eingelesen || "–")} · ${c.quartal}. Quartal</small></div>
-      <div class="seg att"><button data-re="${esc(c.id)}">Neu einlesen</button><button class="n" data-del="${esc(c.id)}" aria-label="${esc(c.kurs)} entfernen">Entfernen</button></div></div>`).join("") || "<p>Noch keine Kurse.</p>"}</div>
+    <div class="row mrow"><div class="name"><b>${esc(c.kurs)}</b><small>${esc(c.datei)} · eingelesen am ${esc(c.eingelesen || "–")} · ${c.quartal}. Quartal</small></div>
+      <div class="macts"><button class="ghost" data-re="${esc(c.id)}">Schülerliste neu einlesen</button><button class="ghost neg" data-del="${esc(c.id)}" aria-label="${esc(c.kurs)} entfernen">Kurs entfernen</button></div></div>`).join("") || "<p>Noch keine Kurse.</p>"}</div>
   <div class="links"><button class="ghost" id="add">Kurs hinzufügen</button></div>
-  <p class="note">„Neu einlesen“ brauchst du, wenn sich die Schülerliste in Excel geändert hat.</p>
+  <p class="note">„Schülerliste neu einlesen“ brauchst du, wenn sich die Schülerliste in Excel geändert hat.</p>
   <h2 style="margin:26px 0 10px">Sperre</h2>
   <label class="check" style="font-weight:600"><input type="checkbox" id="lck" ${S.cfg.lock ? "checked" : ""}> Mit Face ID / Touch ID sperren</label>
   <p class="note">Die App speichert Kurse und noch nicht gesicherte Stunden nur auf diesem Gerät. Nichts davon geht an einen Server.</p>`;
@@ -285,8 +285,8 @@ function log() {
   <h1>Gesicherte Stunden</h1>
   <p class="note">Die letzten 30 Stunden. Falls eine Datei nicht in Excel angekommen ist, kannst du sie hier noch einmal sichern. Doppelte Zeilen überspringt Excel.</p>
   ${S.sent.length ? `<div class="list">${S.sent.map(j => `
-    <div class="row"><div class="name"><b>${esc(j.kurs)}</b> · ${esc(deDate(j.date))}<small>${j.n} Zeilen · gesichert ${esc(j.at)}</small></div>
-    <div class="seg att"><button data-again="${esc(j.id)}">Nochmal sichern</button></div></div>`).join("")}</div>`
+    <div class="row mrow"><div class="name"><b>${esc(j.kurs)}</b> · ${esc(deDate(j.date))}<small>${j.n} Zeilen · gesichert ${esc(j.at)}</small></div>
+    <div class="macts"><button class="ghost" data-again="${esc(j.id)}">Nochmal sichern</button></div></div>`).join("")}</div>`
     : `<p>Noch keine Stunde gesichert.</p>`}`;
   $("back").onclick = () => { view = "home"; render(); };
   document.querySelectorAll("[data-again]").forEach(b => b.onclick = () => shareAgain(b.dataset.again));
