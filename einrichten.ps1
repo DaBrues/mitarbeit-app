@@ -7,8 +7,9 @@
 # Aufruf: powershell -ExecutionPolicy Bypass -File einrichten.ps1 -Ordner "C:\...\Testkurse"
 param(
   [Parameter(Mandatory = $true)][string]$Ordner,
-  [string]$Bas = (Join-Path $PSScriptRoot "Aktualisieren.bas")
+  [string]$Bas = ""
 )
+if (-not $Bas) { $Bas = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "Aktualisieren.bas" }
 $ErrorActionPreference = "Stop"
 $sec = "HKCU:\Software\Microsoft\Office\16.0\Excel\Security"
 $alt = (Get-ItemProperty -Path $sec -Name AccessVBOM -ErrorAction SilentlyContinue).AccessVBOM
