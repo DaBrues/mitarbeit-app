@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mitarbeit">
+<meta name="theme-color" content="#b8f5d0">
+<title>Mitarbeit</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap" id="app"><h1>Mitarbeit</h1><p>Lädt …</p></div>
+<div id="lock" class="lock" hidden>
+  <div class="lockbox">
+    <h1>Mitarbeit</h1>
+    <p>Gesperrt</p>
+    <button class="main" id="unlock">Mit Face ID / Touch ID entsperren</button>
+  </div>
+</div>
+<dialog id="dlg"><h2 id="dlgT"></h2><p id="dlgB"></p><div class="acts"><button class="ghost" id="dlgNo">Abbrechen</button><button class="main" id="dlgYes">OK</button></div></dialog>
+<div class="toast" id="toast" role="status"></div>
+<script src="msal-browser.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
