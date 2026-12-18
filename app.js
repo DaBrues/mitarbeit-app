@@ -1,10 +1,12 @@
 /* Mitarbeit – Web-App für die sonstige Mitarbeit.
-   Liest Kurse und Schülerlisten aus Excel-Dateien in OneDrive und hängt pro Stunde
-   Zeilen an die Tabelle "SoMi" im Reiter "Sonstige Mitarbeit" an (Microsoft Graph).
-   Im Code stehen keine Schülerdaten: alles kommt zur Laufzeit aus OneDrive. */
+   Datei-Weg ohne Microsoft-Anmeldung:
+   1. Die Kursdatei (Excel) wird einmal aus OneDrive ausgewählt. Die App liest daraus Kurs, Fach,
+      Schülerliste und das aktuelle Quartal.
+   2. Jede Stunde wird als CSV-Datei über „Teilen > In Dateien sichern“ in den Ordner
+      „Aktualisierungsdatei“ neben der Kursdatei gelegt.
+   3. Der Knopf „Aktualisieren“ in der Excel-Datei liest diese Dateien ein.
+   Im Code stehen keine Schülerdaten. */
 {
-const GRAPH = "https://graph.microsoft.com/v1.0";
-const SCOPES = ["Files.ReadWrite", "User.Read"];
 const RATE = ["++", "+", "o", "-", "--"];
 const BES = {
   sport: {multi: false, opts: ["Sportsachen vergessen", "Attest"], short: ["Sportsachen vergessen", "Attest"]},
@@ -12,151 +14,109 @@ const BES = {
 };
 const isSport = f => /sport/i.test(f || "");
 const besFor = f => isSport(f) ? BES.sport : BES.std;
-const SOMI_SHEET = "Sonstige Mitarbeit", TABLE = "SoMi";
+const ORDNER = "Aktualisierungsdatei";
 
 // ---------- Speicher (nur auf diesem Gerät) ----------
-const KEY = "mitarbeit.v2";
-let S = {cfg: {clientId: "", folder: "Notenmanagement", lock: false, credId: ""}, courses: [], loadedAt: "", draft: null, queue: [], sent: []};
+const KEY = "mitarbeit.v3";
+let S = {cfg: {lock: false, credId: ""}, courses: [], draft: null, queue: [], sent: []};
 try { const x = JSON.parse(localStorage.getItem(KEY) || "null"); if (x) S = Object.assign(S, x, {cfg: Object.assign(S.cfg, x.cfg || {})}); } catch (e) {}
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast("Speicher voll – bitte gesicherte Stunden löschen"); } };
 
 // ---------- Helfer ----------
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
-const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const pad = n => String(n).padStart(2, "0");
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const deDate = iso => { const [y, m, d] = iso.split("-"); return `${d}.${m}.${y}`; };
-const serial = iso => { const [y, m, d] = iso.split("-").map(Number); return (Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 86400000; };
 const coll = new Intl.Collator("de");
 const sortedSus = c => c.sus.map((s, i) => ({n: s[0], v: s[1], i})).sort((a, b) => coll.compare(a.n, b.n) || coll.compare(a.v, b.v));
 const course = id => S.courses.find(c => c.id === id);
-const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2)).slice(0, 8);
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36)).replace(/-/g, "").slice(0, 10);
 let toastT;
-const toast = t => { const el = $("toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("on"), 2600); };
+const toast = t => { const el = $("toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("on"), 2800); };
 const ask = (title, body, yes = "OK", no = "Abbrechen") => new Promise(res => {
   const d = $("dlg"); $("dlgT").textContent = title; $("dlgB").textContent = body; $("dlgYes").textContent = yes;
-  $("dlgNo").textContent = no; $("dlgNo").hidden = !no;
+  $("dlgNo").textContent = no || ""; $("dlgNo").hidden = !no;
   const done = v => { d.close(); res(v); };
   $("dlgYes").onclick = () => done(true); $("dlgNo").onclick = () => done(false);
   d.showModal();
 });
 
-// ---------- Microsoft-Anmeldung ----------
-let pca = null, account = null;
-const redirectUri = location.origin + location.pathname.replace(/index\.html$/, "");
-async function initAuth() {
-  if (!S.cfg.clientId || !window.msal) return;
-  pca = new msal.PublicClientApplication({
-    auth: {clientId: S.cfg.clientId, authority: "https://login.microsoftonline.com/consumers", redirectUri},
-    cache: {cacheLocation: "localStorage"}
-  });
-  await pca.initialize();
+// ---------- Kursdatei einlesen ----------
+let pickFor = null;   // null = neuer Kurs, sonst id des Kurses, der neu eingelesen wird
+function pickFile(id) { pickFor = id; $("pick").value = ""; $("pick").click(); }
+$("pick").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
   try {
-    const r = await pca.handleRedirectPromise();
-    if (r && r.account) account = r.account;
-  } catch (e) { showErr("Anmeldung fehlgeschlagen: " + (e.errorMessage || e.message)); }
-  account = account || pca.getAllAccounts()[0] || null;
-  if (account) pca.setActiveAccount(account);
-}
-const login = () => pca.loginRedirect({scopes: SCOPES, prompt: "select_account"});
-async function logout() {
-  if (!await ask("Abmelden?", "Die App vergisst deine Microsoft-Anmeldung und die geladenen Kurse auf diesem Gerät. Ungesendete Stunden bleiben erhalten.", "Abmelden")) return;
-  S.courses = []; save();
-  await pca.logoutRedirect({account, postLogoutRedirectUri: redirectUri});
-}
-async function token() {
-  try { return (await pca.acquireTokenSilent({scopes: SCOPES, account})).accessToken; }
-  catch (e) {
-    if (e instanceof msal.InteractionRequiredAuthError || /interaction_required|login_required|consent_required/.test(e.errorCode || "")) {
-      await pca.acquireTokenRedirect({scopes: SCOPES, account}); throw new Error("Weiterleitung zur Anmeldung");
+    const wb = XLSX.read(await f.arrayBuffer(), {type: "array", sheets: ["Start", "Sonstige Mitarbeit"]});
+    const st = wb.Sheets["Start"], sm = wb.Sheets["Sonstige Mitarbeit"];
+    if (!st || !sm) throw new Error("In dieser Datei fehlt der Reiter „Start“ oder „Sonstige Mitarbeit“.");
+    const v = (sh, a) => (sh[a] && sh[a].v != null ? String(sh[a].v).trim() : "");
+    const sus = [];
+    for (let r = 13; r <= 48; r++) if (v(st, "C" + r) && !/beurlaubt/i.test(v(st, "E" + r))) sus.push([v(st, "C" + r), v(st, "D" + r)]);
+    if (!sus.length) throw new Error("Auf dem Startblatt stehen keine Namen (Zeilen 13 bis 48).");
+    const data = {kurs: v(st, "D5") || f.name.replace(/\.(xlsx|xlsm)$/i, "").replace(/ Klausuren| Sport/i, ""), fach: v(st, "D7"),
+                  schuljahr: v(st, "D6"), datei: f.name, sus, quartal: Number(v(sm, "D4")) || 1, eingelesen: new Date().toLocaleDateString("de-DE")};
+    if (pickFor && course(pickFor)) {
+      const c = course(pickFor);
+      if (S.draft && S.draft.cid === c.id && JSON.stringify(c.sus) !== JSON.stringify(sus)) S.draft = null;
+      Object.assign(c, data, {quartal: Math.max(c.quartal, data.quartal)});
+      toast(`${c.kurs}: Schülerliste aktualisiert`);
+    } else {
+      const same = S.courses.find(c => c.kurs === data.kurs);
+      if (same) { Object.assign(same, data, {quartal: Math.max(same.quartal, data.quartal)}); toast(`${data.kurs} aktualisiert`); }
+      else { S.courses.push({id: uid(), ...data}); toast(`${data.kurs} hinzugefügt`); }
     }
-    throw e;
+    S.courses.sort((a, b) => coll.compare(a.kurs, b.kurs));
+    save(); render();
+  } catch (err) {
+    await ask("Datei passt nicht", err.message || "Die Datei konnte nicht gelesen werden.", "OK", "");
   }
-}
-async function g(path, opt = {}) {
-  const t = await token();
-  for (let attempt = 0; ; attempt++) {
-    const r = await fetch(GRAPH + path, {...opt, headers: {Authorization: "Bearer " + t, "Content-Type": "application/json", ...(opt.headers || {})}});
-    if ((r.status === 429 || r.status === 503 || r.status === 504) && attempt < 3) { await sleep(1500 * (attempt + 1)); continue; }
-    if (!r.ok) { const b = await r.text(); const err = new Error(`Microsoft meldet ${r.status}: ${b.slice(0, 200)}`); err.status = r.status; throw err; }
-    return r.status === 204 ? null : r.json();
-  }
-}
-const pathEnc = p => p.split("/").filter(Boolean).map(encodeURIComponent).join("/");
-const ws = name => `worksheets('${encodeURIComponent(name.replace(/'/g, "''"))}')`;
-const wb = id => `/me/drive/items/${id}/workbook`;
+};
 
-// ---------- Kurse aus OneDrive laden ----------
-async function listXlsx(itemPath, depth, out) {
-  const r = await g(`/me/drive/root:/${pathEnc(itemPath)}:/children?$select=id,name,folder,file&$top=200`);
-  for (const it of r.value) {
-    if (it.folder && depth > 0) await listXlsx(itemPath + "/" + it.name, depth - 1, out);
-    else if (it.file && /\.xlsx$/i.test(it.name) && !/erwartungshorizont/i.test(it.name) && !it.name.startsWith("~$")) out.push({id: it.id, name: it.name, path: itemPath});
-  }
-  return out;
+// ---------- CSV bauen und sichern ----------
+const clean = s => String(s ?? "").replace(/[;\r\n]+/g, " ").trim();
+const safeName = s => String(s).replace(/[\\/:*?"<>|]+/g, "-").trim();
+function csvOf(job) {
+  const head = "Datum;Quartal;Nachname;Vorname;Anwesend;Bewertung;Besonderheit;Eintrags-ID";
+  return "\uFEFF" + [head, ...job.rows.map(r => r.map(clean).join(";"))].join("\r\n") + "\r\n";
 }
-async function readCourse(f) {
-  // Nur Dateien mit Reiter "Sonstige Mitarbeit" und Tabelle "SoMi" zählen als Kurs.
-  try { await g(`${wb(f.id)}/tables/${TABLE}?$select=name`); } catch (e) { if (e.status === 404) return null; throw e; }
-  const head = await g(`${wb(f.id)}/${ws("Start")}/range(address='D5:D9')?$select=values`);
-  const list = await g(`${wb(f.id)}/${ws("Start")}/range(address='C13:E48')?$select=values`);
-  const qv = await g(`${wb(f.id)}/${ws(SOMI_SHEET)}/range(address='D4')?$select=values`);
-  const [[kurs], [schuljahr], [fach]] = head.values;
-  const sus = list.values.filter(r => String(r[0]).trim() && !/beurlaubt/i.test(r[2])).map(r => [String(r[0]).trim(), String(r[1]).trim()]);
-  return {id: f.id, datei: f.name, ordner: f.path, kurs: String(kurs || f.name.replace(/\.xlsx$/i, "")), schuljahr: String(schuljahr || ""),
-          fach: String(fach || ""), quartal: Number(qv.values[0][0]) || 1, sus};
-}
-let loading = false;
-async function loadCourses(manual) {
-  if (loading || !account) return;
-  if (!navigator.onLine) { if (manual) toast("Kein Netz – die zuletzt geladenen Kurse bleiben"); return; }
-  loading = true; if (view === "home") render();
-  try {
-    const files = await listXlsx(S.cfg.folder, 3, []);
-    const out = [];
-    for (const f of files) { const c = await readCourse(f); if (c) out.push(c); }
-    out.sort((a, b) => coll.compare(a.kurs, b.kurs));
-    S.courses = out; S.loadedAt = new Date().toLocaleString("de-DE"); save();
-    if (manual) toast(`${out.length} Kurse geladen`);
-  } catch (e) {
-    if (e.status === 404) showErr(`Den Ordner „${S.cfg.folder}“ gibt es in deinem OneDrive nicht. Prüfe ihn in den Einstellungen.`);
-    else if (!/Weiterleitung/.test(e.message)) showErr("Kurse konnten nicht geladen werden. " + e.message);
-  } finally { loading = false; if (view === "home") render(); }
+const fileOf = job => new File([csvOf(job)], job.name, {type: "text/csv"});
+function download(files) {
+  for (const f of files) { const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 }
 
-// ---------- Senden mit Warteschlange ----------
-let sending = false;
-async function sendQueue() {
-  if (sending || !S.queue.length || !account) return;
-  if (!navigator.onLine) { toast("Kein Netz – wird automatisch gesendet, sobald du online bist"); return; }
-  sending = true;
+async function share(cid) {
+  const jobs = S.queue.filter(j => j.cid === cid);
+  if (!jobs.length) return;
+  const files = jobs.map(fileOf);
+  const c = course(cid) || {kurs: jobs[0].kurs};
   try {
-    while (S.queue.length) {
-      const job = S.queue[0];
-      if (job.tries > 0 && await alreadyThere(job)) { /* schon angekommen */ }
-      else {
-        job.tries = (job.tries || 0) + 1; save();
-        await g(`${wb(job.fileId)}/tables/${TABLE}/rows/add`, {method: "POST", body: JSON.stringify({values: job.rows})});
-      }
-      S.sent.unshift({kurs: job.kurs, datei: job.datei, date: job.date, n: job.rows.length, at: new Date().toLocaleString("de-DE")});
-      S.sent = S.sent.slice(0, 40);
-      S.queue.shift(); save();
-      toast(`${job.kurs}: in Excel gespeichert`);
+    if (navigator.canShare && navigator.canShare({files})) {
+      await navigator.share({files, title: `${c.kurs}: ${jobs.length} ${jobs.length === 1 ? "Stunde" : "Stunden"}`});
+    } else {
+      download(files);
+      if (!await ask("Dateien heruntergeladen", `Lege ${files.length === 1 ? "die Datei" : "die Dateien"} in den Ordner „${ORDNER}“ von ${c.kurs}.`, "Erledigt", "Noch nicht")) return;
     }
   } catch (e) {
-    if (!/Weiterleitung/.test(e.message)) toast("Senden klappt gerade nicht – ich versuche es später wieder");
-    console.warn(e);
-  } finally { sending = false; if (view === "home") render(); }
+    if (e.name === "AbortError") { toast("Abgebrochen – die Stunde bleibt hier gespeichert"); return; }
+    await ask("Teilen klappt nicht", "Dein Gerät hat das Teilen abgelehnt: " + e.message, "OK", ""); return;
+  }
+  const ids = new Set(jobs.map(j => j.id));
+  S.queue = S.queue.filter(j => !ids.has(j.id));
+  S.sent.unshift(...jobs.map(j => ({id: j.id, cid: j.cid, kurs: j.kurs, date: j.date, n: j.rows.length, name: j.name, rows: j.rows, at: new Date().toLocaleString("de-DE")})));
+  S.sent = S.sent.slice(0, 30);
+  save(); render();
+  toast("Gesichert – in Excel auf „Aktualisieren“ tippen");
 }
-async function alreadyThere(job) {
+async function shareAgain(id) {
+  const j = S.sent.find(x => x.id === id); if (!j) return;
+  const f = fileOf(j);
   try {
-    const r = await g(`${wb(job.fileId)}/tables/${TABLE}/columns/itemAt(index=7)/dataBodyRange?$select=values`);
-    const ids = new Set(r.values.map(v => String(v[0])));
-    return ids.has(job.rows[0][7]);
-  } catch (e) { return false; }
+    if (navigator.canShare && navigator.canShare({files: [f]})) await navigator.share({files: [f], title: j.name});
+    else download([f]);
+  } catch (e) { if (e.name !== "AbortError") toast("Teilen klappt nicht"); }
 }
-addEventListener("online", () => { sendQueue(); });
-setInterval(() => { if (S.queue.length) sendQueue(); }, 60000);
 
 // ---------- Face ID / Touch ID (Sperre auf diesem Gerät) ----------
 const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
@@ -175,11 +135,11 @@ async function enableLock() {
 async function unlock() {
   try {
     await navigator.credentials.get({publicKey: {challenge: rnd(32), allowCredentials: [{type: "public-key", id: unb64(S.cfg.credId)}], userVerification: "required", timeout: 60000}});
-    $("lock").hidden = true; lockedAt = 0;
+    $("lock").hidden = true;
   } catch (e) { toast("Entsperren abgebrochen"); }
 }
-let hiddenAt = 0, lockedAt = 0;
-const showLock = () => { if (S.cfg.lock && S.cfg.credId) { $("lock").hidden = false; lockedAt = Date.now(); } };
+let hiddenAt = 0;
+const showLock = () => { if (S.cfg.lock && S.cfg.credId) $("lock").hidden = false; };
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) hiddenAt = Date.now();
   else if (hiddenAt && Date.now() - hiddenAt > 120000) showLock();
@@ -187,82 +147,67 @@ document.addEventListener("visibilitychange", () => {
 $("unlock").onclick = unlock;
 
 // ---------- Ansichten ----------
-let view = "home", errMsg = "";
-const showErr = m => { errMsg = m; render(); };
-const errBox = () => errMsg ? `<div class="err">${esc(errMsg)}</div>` : "";
-
+let view = "home";
 function render() {
-  if (!S.cfg.clientId || view === "settings") return settings();
-  if (!account) return welcome();
   if (view === "lesson" && S.draft && course(S.draft.cid)) return lesson();
   if (view === "log") return log();
+  if (view === "manage") return manage();
   view = "home"; return home();
 }
 
-function welcome() {
-  $("app").innerHTML = `
-  <div class="top"><h1>Mitarbeit</h1></div>
-  <div class="hero"><p>Melde dich mit deinem Microsoft-Konto an. Danach liest die App deine Kurse aus dem OneDrive-Ordner „${esc(S.cfg.folder)}“.</p></div>
-  ${errBox()}
-  <button class="main" id="login">Mit Microsoft anmelden</button>
-  <div class="links"><button class="ghost" id="set">Einstellungen</button></div>`;
-  $("login").onclick = login; $("set").onclick = () => { view = "settings"; render(); };
-}
-
-function settings() {
-  const c = S.cfg;
-  $("app").innerHTML = `
-  <div class="top">${c.clientId ? `<button class="back" id="back">‹ Zurück</button>` : `<h1>Mitarbeit</h1>`}<span class="pill">Einstellungen</span></div>
-  ${c.clientId ? "<h1>Einstellungen</h1>" : `<div class="hero"><p>Einmalige Einrichtung: Trag die Anwendungs-ID aus deiner Microsoft-Registrierung ein.</p></div>`}
-  <form class="form" id="f">
-    <label>Anwendungs-ID (Client-ID)<small>Aus dem Microsoft-Portal, sieht aus wie 1a2b3c4d-…</small><input type="text" id="cid" value="${esc(c.clientId)}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-    <label>Ordner in OneDrive<small>Darin und in bis zu drei Unterordnern sucht die App nach Kursdateien.</small><input type="text" id="fld" value="${esc(c.folder)}" autocapitalize="off"></label>
-    <label class="check"><input type="checkbox" id="lck" ${c.lock ? "checked" : ""}> Mit Face ID / Touch ID sperren</label>
-    <button class="main" type="submit">Speichern</button>
-  </form>
-  ${account ? `<div class="links"><button class="ghost" id="out">Abmelden (${esc(account.username)})</button></div>` : ""}
-  <p class="note">Gespeichert wird nur auf diesem Gerät. Schülerdaten liegen nur in deinem OneDrive und als Zwischenspeicher auf diesem Gerät.</p>`;
-  $("back") && ($("back").onclick = () => { view = "home"; render(); });
-  $("out") && ($("out").onclick = logout);
-  $("f").onsubmit = async e => {
-    e.preventDefault();
-    const cid = $("cid").value.trim(), fld = $("fld").value.trim().replace(/^\/+|\/+$/g, "") || "Notenmanagement";
-    const wantLock = $("lck").checked;
-    if (!/^[0-9a-f-]{36}$/i.test(cid)) { toast("Die Anwendungs-ID hat 36 Zeichen mit Bindestrichen"); return; }
-    const changedId = cid !== c.clientId, changedFolder = fld !== c.folder;
-    c.clientId = cid; c.folder = fld;
-    if (wantLock && !c.lock) await enableLock(); else if (!wantLock) { c.lock = false; c.credId = ""; }
-    save();
-    if (changedId) { location.reload(); return; }
-    view = "home"; errMsg = ""; render();
-    if (changedFolder) loadCourses(true);
-  };
-}
-
 function home() {
+  const byCourse = {};
+  S.queue.forEach(j => { (byCourse[j.cid] = byCourse[j.cid] || []).push(j); });
   const pending = S.queue.length;
   $("app").innerHTML = `
-  <div class="top"><h1>Mitarbeit</h1><button class="pill" id="set" style="min-height:44px">Einstellungen</button></div>
+  <div class="top"><h1>Mitarbeit</h1><button class="pill" id="man" style="min-height:44px">Kurse &amp; Einstellungen</button></div>
   <div class="hero">
     <span class="num">${pending}</span>
-    <p>${pending ? (pending === 1 ? "Stunde wartet aufs Senden an Excel." : "Stunden warten aufs Senden an Excel.") : "Alles ist in Excel angekommen."}</p>
+    <p>${pending ? (pending === 1 ? "Stunde ist noch nicht in OneDrive gesichert." : "Stunden sind noch nicht in OneDrive gesichert.") : "Alle Stunden sind in OneDrive gesichert."}</p>
   </div>
-  ${errBox()}
-  <div class="top" style="padding:0 0 12px"><h2>Kurs wählen</h2><button class="pill" id="reload" style="min-height:44px">${loading ? "Lädt …" : "Neu laden"}</button></div>
+  ${Object.entries(byCourse).map(([cid, js]) => `
+    <div class="queue"><button class="main" data-share="${esc(cid)}">${esc(js[0].kurs)}: ${js.length} ${js.length === 1 ? "Stunde" : "Stunden"} sichern</button></div>`).join("")}
+  ${pending ? `<p class="note">Im Teilen-Menü „In Dateien sichern“ wählen, dann OneDrive › Kursordner › „${ORDNER}“.</p>` : ""}
+  <h2 style="margin:18px 0 12px">Kurs wählen</h2>
   ${S.courses.length ? `<div class="courses">${S.courses.map(c => `
     <button class="course" data-c="${esc(c.id)}"><b>${esc(c.kurs)}</b>
       <span>${esc(c.fach || "Fach fehlt")} · ${c.sus.length} SchülerInnen · ${c.quartal}. Quartal</span></button>`).join("")}</div>`
-    : `<p>${loading ? "Kurse werden aus OneDrive geladen …" : `Keine Kursdateien gefunden. Die App sucht im Ordner „${esc(S.cfg.folder)}“ nach Excel-Dateien mit dem Reiter „Sonstige Mitarbeit“.`}</p>`}
-  <div class="queue">
-    ${pending ? `<button class="main" id="send">${sending ? "Sendet …" : "Jetzt senden"}</button>` : ""}
-    <button class="ghost" id="logb">Gesendete Stunden</button>
-  </div>
-  ${S.loadedAt ? `<p class="note">Kurse zuletzt geladen: ${esc(S.loadedAt)}</p>` : ""}`;
+    : `<p>Noch kein Kurs da. Tippe auf „Kurs hinzufügen“ und wähle in OneDrive die Excel-Datei des Kurses.</p>`}
+  <div class="links"><button class="ghost" id="add">Kurs hinzufügen</button><button class="ghost" id="logb">Gesicherte Stunden</button></div>`;
   document.querySelectorAll("[data-c]").forEach(b => b.onclick = () => start(b.dataset.c));
-  $("send") && ($("send").onclick = sendQueue);
-  $("reload").onclick = () => { errMsg = ""; loadCourses(true); };
+  document.querySelectorAll("[data-share]").forEach(b => b.onclick = () => share(b.dataset.share));
+  $("add").onclick = () => pickFile(null);
   $("logb").onclick = () => { view = "log"; render(); };
-  $("set").onclick = () => { view = "settings"; render(); };
+  $("man").onclick = () => { view = "manage"; render(); };
+}
+
+function manage() {
+  $("app").innerHTML = `
+  <div class="top"><button class="back" id="back">‹ Zurück</button><span class="pill">Kurse &amp; Einstellungen</span></div>
+  <h1>Kurse</h1>
+  <div class="list" style="margin-top:14px">${S.courses.map(c => `
+    <div class="row"><div class="name"><b>${esc(c.kurs)}</b><small>${esc(c.datei)} · eingelesen am ${esc(c.eingelesen || "–")} · ${c.quartal}. Quartal</small></div>
+      <div class="seg att"><button data-re="${esc(c.id)}">Neu einlesen</button><button class="n" data-del="${esc(c.id)}" aria-label="${esc(c.kurs)} entfernen">Entfernen</button></div></div>`).join("") || "<p>Noch keine Kurse.</p>"}</div>
+  <div class="links"><button class="ghost" id="add">Kurs hinzufügen</button></div>
+  <p class="note">„Neu einlesen“ brauchst du, wenn sich die Schülerliste in Excel geändert hat.</p>
+  <h2 style="margin:26px 0 10px">Sperre</h2>
+  <label class="check" style="font-weight:600"><input type="checkbox" id="lck" ${S.cfg.lock ? "checked" : ""}> Mit Face ID / Touch ID sperren</label>
+  <p class="note">Die App speichert Kurse und noch nicht gesicherte Stunden nur auf diesem Gerät. Nichts davon geht an einen Server.</p>`;
+  $("back").onclick = () => { view = "home"; render(); };
+  $("add").onclick = () => pickFile(null);
+  document.querySelectorAll("[data-re]").forEach(b => b.onclick = () => pickFile(b.dataset.re));
+  document.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+    const c = course(b.dataset.del);
+    const open = S.queue.filter(j => j.cid === c.id).length;
+    if (!await ask(`${c.kurs} entfernen?`, open ? `Achtung: ${open} Stunden sind noch nicht gesichert und gehen verloren. Die Excel-Datei bleibt unverändert.` : "Der Kurs verschwindet nur aus der App. Die Excel-Datei bleibt unverändert.", "Entfernen")) return;
+    S.courses = S.courses.filter(x => x.id !== c.id); S.queue = S.queue.filter(j => j.cid !== c.id);
+    if (S.draft && S.draft.cid === c.id) S.draft = null;
+    save(); render();
+  });
+  $("lck").onchange = async e => {
+    if (e.target.checked) { if (!await enableLock()) e.target.checked = false; }
+    else { S.cfg.lock = false; S.cfg.credId = ""; save(); }
+  };
 }
 
 function start(cid) {
@@ -320,46 +265,40 @@ const keep = fn => { const y = scrollY; fn(); scrollTo(0, y); };
 async function endQuarter() {
   const c = course(S.draft.cid);
   if (c.quartal >= 2) { await ask("Schon im 2. Quartal", "Diese Datei gilt für ein Halbjahr. Für das nächste Halbjahr legst du eine neue Datei an.", "OK", ""); return; }
-  if (!navigator.onLine) { await ask("Kein Netz", "Das Quartal lässt sich nur mit Internet beenden, weil es direkt in der Excel-Datei umgestellt wird.", "OK", ""); return; }
-  if (!await ask("1. Quartal beenden?", `Ab jetzt zählen alle neuen Stunden in ${c.kurs} zum 2. Quartal (SoMi 2). Das steht danach auch in der Excel-Datei.`, "Beenden")) return;
-  try {
-    await g(`${wb(c.id)}/${ws(SOMI_SHEET)}/range(address='D4')`, {method: "PATCH", body: JSON.stringify({values: [[2]]})});
-    c.quartal = 2; save(); render(); toast("2. Quartal läuft");
-  } catch (e) { if (!/Weiterleitung/.test(e.message)) toast("Hat nicht geklappt. " + e.message); }
+  if (!await ask("1. Quartal beenden?", `Ab jetzt zählen alle neuen Stunden in ${c.kurs} zum 2. Quartal (SoMi 2). Excel übernimmt das beim nächsten „Aktualisieren“.`, "Beenden")) return;
+  c.quartal = 2; save(); render(); toast("2. Quartal läuft");
 }
 
 async function finish() {
   const D = S.draft, c = course(D.cid), list = sortedSus(c);
   const open = list.filter(s => D.rows[s.i].a === "da" && !D.rows[s.i].r);
   const msg = open.length
-    ? `${open.length} ${open.length === 1 ? "Person ist" : "Personen sind"} noch ohne Bewertung (z. B. ${open[0].v} ${open[0].n}). Trotzdem ${list.length} Zeilen in „${c.datei}“ schreiben?`
-    : `${list.length} Zeilen für den ${deDate(D.date)} werden in „${c.datei}“ geschrieben. Danach lässt sich die Stunde nur noch in Excel ändern.`;
+    ? `${open.length} ${open.length === 1 ? "Person ist" : "Personen sind"} noch ohne Bewertung (z. B. ${open[0].v} ${open[0].n}). Trotzdem speichern?`
+    : `Die Stunde vom ${deDate(D.date)} wird gespeichert. Danach sicherst du sie in den Ordner „${ORDNER}“ von ${c.kurs}.`;
   if (!await ask("Stunde speichern?", msg, "Speichern")) return;
-  const rows = list.map(s => { const R = D.rows[s.i]; return [serial(D.date), c.quartal, s.n, s.v, R.a, R.a === "k" ? "" : R.r, R.b.join(", "), uid()]; });
-  S.queue.push({fileId: c.id, kurs: c.kurs, datei: c.datei, date: D.date, rows, tries: 0});
+  const id = uid(), now = new Date();
+  const rows = list.map((s, k) => { const R = D.rows[s.i]; return [D.date, c.quartal, s.n, s.v, R.a, R.a === "k" ? "" : R.r, R.b.join(", "), `${id}-${k + 1}`]; });
+  const name = safeName(`${c.kurs} ${D.date} ${pad(now.getHours())}${pad(now.getMinutes())}.csv`);
+  S.queue.push({id, cid: c.id, kurs: c.kurs, date: D.date, name, rows});
   S.draft = null; save(); view = "home"; render(); scrollTo(0, 0);
-  sendQueue();
 }
 
 function log() {
   $("app").innerHTML = `
   <div class="top"><button class="back" id="back">‹ Kurse</button><span class="pill">Auf diesem Gerät</span></div>
-  <h1>Gesendete Stunden</h1>
-  ${S.queue.length ? `<h2 style="margin:20px 0 8px">Wartet noch</h2>${S.queue.map(j => `<p>${esc(j.kurs)} · ${esc(deDate(j.date))} · ${j.rows.length} Zeilen</p>`).join("")}` : ""}
-  <h2 style="margin:20px 0 8px">Angekommen</h2>
-  ${S.sent.length ? `<div class="scroll"><table><thead><tr><th>Kurs</th><th>Stunde</th><th>Zeilen</th><th>Gesendet</th></tr></thead>
-    <tbody>${S.sent.map(j => `<tr><td>${esc(j.kurs)}</td><td>${esc(deDate(j.date))}</td><td>${j.n}</td><td>${esc(j.at)}</td></tr>`).join("")}</tbody></table></div>`
-    : `<p>Noch keine Stunde gesendet.</p>`}`;
+  <h1>Gesicherte Stunden</h1>
+  <p class="note">Die letzten 30 Stunden. Falls eine Datei nicht in Excel angekommen ist, kannst du sie hier noch einmal sichern. Doppelte Zeilen überspringt Excel.</p>
+  ${S.sent.length ? `<div class="list">${S.sent.map(j => `
+    <div class="row"><div class="name"><b>${esc(j.kurs)}</b> · ${esc(deDate(j.date))}<small>${j.n} Zeilen · gesichert ${esc(j.at)}</small></div>
+    <div class="seg att"><button data-again="${esc(j.id)}">Nochmal sichern</button></div></div>`).join("")}</div>`
+    : `<p>Noch keine Stunde gesichert.</p>`}`;
   $("back").onclick = () => { view = "home"; render(); };
+  document.querySelectorAll("[data-again]").forEach(b => b.onclick = () => shareAgain(b.dataset.again));
 }
 
 // ---------- Start ----------
-(async () => {
-  showLock();
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
-  try { await initAuth(); } catch (e) { errMsg = "Anmeldung konnte nicht starten: " + e.message; }
-  if (S.draft && course(S.draft.cid)) view = "lesson";
-  render();
-  if (account) { loadCourses(false); sendQueue(); }
-})();
+showLock();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+if (S.draft && course(S.draft.cid)) view = "lesson";
+render();
 }

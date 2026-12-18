@@ -22,9 +22,10 @@
     <button class="main" id="unlock">Mit Face ID / Touch ID entsperren</button>
   </div>
 </div>
+<input type="file" id="pick" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12" hidden>
 <dialog id="dlg"><h2 id="dlgT"></h2><p id="dlgB"></p><div class="acts"><button class="ghost" id="dlgNo">Abbrechen</button><button class="main" id="dlgYes">OK</button></div></dialog>
 <div class="toast" id="toast" role="status"></div>
-<script src="msal-browser.min.js"></script>
+<script src="xlsx.mini.min.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

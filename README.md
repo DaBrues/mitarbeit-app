@@ -1,19 +1,31 @@
 # Mitarbeit
 
-Web-App zum Bewerten der sonstigen Mitarbeit pro Stunde. Sie liest Kurse und Schülerlisten aus Excel-Dateien im eigenen OneDrive und hängt pro Stunde Zeilen an die Tabelle `SoMi` im Reiter „Sonstige Mitarbeit“ an.
+Web-App zum Bewerten der sonstigen Mitarbeit pro Stunde, ohne Microsoft-Anmeldung und ohne Server.
 
-- **Keine Schülerdaten in diesem Repository.** Namen, Kurse und Bewertungen liegen nur im OneDrive der Lehrkraft und als Zwischenspeicher auf dem eigenen Gerät.
-- Anmeldung über Microsoft (privates Konto), Zugriff über Microsoft Graph (`Files.ReadWrite`).
-- Ohne Netz werden Stunden auf dem Gerät gepuffert und später gesendet.
-- Optionale Sperre mit Face ID / Touch ID.
+**Keine Schülerdaten in diesem Repository.** Namen, Kurse und Bewertungen liegen nur in den Excel-Dateien im eigenen OneDrive und als Zwischenspeicher auf dem eigenen Gerät.
+
+## So läuft es
+
+1. In der App „Kurs hinzufügen“ tippen und in OneDrive die Kursdatei wählen. Die App liest Kurs, Fach, Schülerliste und Quartal.
+2. Stunde erfassen: Anwesenheit (da / k), Bewertung (++ bis --) und Besonderheiten.
+3. „Sichern“ tippen, im Teilen-Menü „In Dateien sichern“ wählen und den Ordner `Aktualisierungsdatei` neben der Kursdatei auswählen.
+4. In Excel auf den Knopf „Aktualisieren“ klicken (oder die Datei öffnen). Die Stunden landen in der Tabelle `SoMi`; eingelesene Dateien wandern nach `Aktualisierungsdatei/eingelesen`. Doppelte Zeilen (gleiche Eintrags-ID) werden übersprungen.
+
+## Dateien
+
+- `index.html`, `app.js`, `style.css`, `sw.js`, `manifest.webmanifest`: die App (offline nutzbar, Face-ID-Sperre optional)
+- `xlsx.mini.min.js`: SheetJS 0.18.5 zum Lesen der Kursdatei (Apache-2.0)
+- `Aktualisieren.bas`: das Excel-Makro
+- `einrichten.ps1`: baut Makro und Knopf in Kursdateien ein und speichert sie als `.xlsm`
 
 ## Aufbau einer Kursdatei
 
 | Stelle | Inhalt |
 | --- | --- |
 | `Start!D5` | Kurs |
-| `Start!D6` | Schuljahr |
 | `Start!D7` | Fach (enthält es „Sport“, zeigt die App die Sport-Knöpfe) |
 | `Start!C13:E48` | Nachname, Vorname, Status (`beurlaubt` wird ausgelassen) |
 | `'Sonstige Mitarbeit'!D4` | Aktuelles Quartal |
 | Tabelle `SoMi` | Datum, Quartal, Nachname, Vorname, Anwesend, Bewertung, Besonderheit, Eintrags-ID |
+
+CSV-Format der App: UTF-8, Trennzeichen `;`, Datum als `JJJJ-MM-TT`.
