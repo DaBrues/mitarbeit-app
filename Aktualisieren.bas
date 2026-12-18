@@ -32,13 +32,13 @@ End Sub
 
 ' modus 0 = Knopf, 1 = beim Öffnen, 2 = ohne Meldung
 Private Sub Einlesen(ByVal modus As Integer)
-    Dim ordner As Collection, o As Variant, datei As String
+    Dim ordnerListe As Collection, o As Variant, datei As String
     Dim lo As ListObject, ids As Object, i As Long, kurs As String
     Dim nDateien As Long, nZeilen As Long, nDoppelt As Long, qMax As Long
 
     On Error GoTo Fehler
-    Set ordner = AlleOrdner(LokalerPfad(ThisWorkbook.Path))
-    If ordner.Count = 0 Then
+    Set ordnerListe = AlleOrdner(LokalerPfad(ThisWorkbook.Path))
+    If ordnerListe.Count = 0 Then
         LetzteAnzahl = 0
         If modus = 0 Then MsgBox "Kein Ordner """ & ORDNER & """ gefunden. Er muss neben dieser Datei oder in einem Ordner darüber liegen (z. B. Notenmanagement\" & ORDNER & ").", vbExclamation, "Aktualisieren"
         Exit Sub
@@ -55,7 +55,7 @@ Private Sub Einlesen(ByVal modus As Integer)
 
     Application.ScreenUpdating = False
     qMax = Val(ThisWorkbook.Worksheets(BLATT).Range("D4").Value)
-    For Each o In ordner
+    For Each o In ordnerListe
         Dim dateien As Collection, d As Variant
         Set dateien = New Collection
         datei = Dir(o & "\*.csv")
