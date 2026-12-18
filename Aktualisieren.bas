@@ -44,6 +44,11 @@ Private Sub Einlesen(ByVal modus As Integer)
         Exit Sub
     End If
     kurs = Trim(CStr(ThisWorkbook.Worksheets("Start").Range("D5").Value))
+    If kurs = "" Then
+        LetzteAnzahl = 0
+        If modus = 0 Then MsgBox "Bitte zuerst auf dem Blatt ""Start"" die Kursbezeichnung eintragen (z. B. M 8a).", vbExclamation, "Aktualisieren"
+        Exit Sub
+    End If
 
     Set lo = ThisWorkbook.Worksheets(BLATT).ListObjects(TABELLE)
     Set ids = CreateObject("Scripting.Dictionary")
