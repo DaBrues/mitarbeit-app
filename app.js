@@ -222,9 +222,9 @@ function lesson() {
     const R = D.rows[s.i], off = R.a === "k";
     const name = `<div class="name"><b>${esc(s.n)}</b>, ${esc(s.v)}${D.step === "rate" && !off && isSport(c.fach) && R.b.length ? `<small>Bewertung gilt fürs Protokoll</small>` : ""}${off && D.step === "rate" ? `<small>krank</small>` : ""}</div>`;
     if (D.step === "att") return `<div class="row ${off ? "off" : ""}">${name}
-      <div class="seg att"><button data-i="${s.i}" data-a="da" aria-pressed="${!off}">da</button><button data-i="${s.i}" data-a="k" aria-pressed="${off}" class="n">k</button></div></div>`;
+      <div class="seg att big"><button data-i="${s.i}" data-a="da" aria-pressed="${!off}" class="p">da</button><button data-i="${s.i}" data-a="k" aria-pressed="${off}" class="n">krank</button></div></div>`;
     return `<div class="row ${off ? "off" : ""}">${name}
-      ${off ? `<span class="pill">–</span>` : `<div class="seg">${RATE.map(r => `<button data-i="${s.i}" data-r="${esc(r)}" class="${r[0] === "+" ? "p" : r[0] === "-" ? "n" : ""}" aria-pressed="${R.r === r}" aria-label="${esc(s.v)} ${esc(r)}">${r === "-" ? "–" : r === "--" ? "––" : esc(r)}</button>`).join("")}</div>
+      ${off ? `<span class="pill">–</span>` : `<div class="seg">${RATE.map(r => `<button data-i="${s.i}" data-r="${esc(r)}" class="${r[0] === "+" ? "p" : r[0] === "-" ? "n" : ""}" aria-pressed="${R.r === r}" aria-label="${esc(s.v)} ${esc(r)}">${r === "-" ? "–" : r === "--" ? "– –" : r === "++" ? "+ +" : esc(r)}</button>`).join("")}</div>
       <div class="chips">${B.opts.map((o, k) => `<button class="chip" data-i="${s.i}" data-b="${k}" aria-pressed="${R.b.includes(o)}">${esc(B.short[k])}</button>`).join("")}</div>`}
     </div>`;
   }).join("");
