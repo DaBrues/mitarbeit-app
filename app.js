@@ -131,19 +131,28 @@ async function enableLock() {
     S.cfg.credId = b64(cred.rawId); S.cfg.lock = true; save(); return true;
   } catch (e) { toast("Face ID wurde nicht eingerichtet"); return false; }
 }
-async function unlock() {
+let unlocking = false;
+async function unlock(auto) {
+  if (unlocking || $("lock").hidden) return;
+  unlocking = true;
   try {
     await navigator.credentials.get({publicKey: {challenge: rnd(32), allowCredentials: [{type: "public-key", id: unb64(S.cfg.credId)}], userVerification: "required", timeout: 60000}});
     $("lock").hidden = true;
-  } catch (e) { toast("Entsperren abgebrochen"); }
+  } catch (e) { if (auto !== true) toast("Entsperren abgebrochen"); }
+  finally { unlocking = false; }
 }
 let hiddenAt = 0;
-const showLock = () => { if (S.cfg.lock && S.cfg.credId) $("lock").hidden = false; };
+// Beim Öffnen sofort Face ID / Touch ID versuchen. Blockiert Safari das, reicht ein Tipp irgendwo auf den Sperrbildschirm.
+const showLock = () => {
+  if (!(S.cfg.lock && S.cfg.credId)) return;
+  $("lock").hidden = false;
+  setTimeout(() => unlock(true), 150);
+};
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) hiddenAt = Date.now();
   else if (hiddenAt && Date.now() - hiddenAt > 120000) showLock();
 });
-$("unlock").onclick = unlock;
+$("lock").addEventListener("click", () => unlock());
 
 // ---------- Ansichten ----------
 let view = "home";

@@ -62,7 +62,7 @@ th{color:var(--mute);font-weight:500}
 @media(max-width:420px){.seg button{width:38px;font-size:16px}h1{font-size:30px}}
 @media(prefers-reduced-motion:reduce){.toast{transition:none}}
 
-.lock{position:fixed;inset:0;background:var(--mint);color:var(--mintink);display:grid;place-items:center;z-index:10;padding:24px}
+.lock{position:fixed;inset:0;cursor:pointer;-webkit-tap-highlight-color:transparent;background:var(--mint);color:var(--mintink);display:grid;place-items:center;z-index:10;padding:24px}
 .lock[hidden]{display:none}
 .lockbox{display:grid;gap:14px;text-align:center}
 .lockbox .main{background:var(--mintink);color:var(--mint)}
@@ -82,3 +82,4 @@ th{color:var(--mute);font-weight:500}
 .macts{display:flex;flex-wrap:wrap;gap:8px}
 .macts button{flex:1 1 180px}
 .ghost.neg{color:var(--negink);border-color:var(--neg)}
+.lockhint{font-size:14px;opacity:.7}
