@@ -8,8 +8,8 @@ Web-App zum Bewerten der sonstigen Mitarbeit pro Stunde, ohne Microsoft-Anmeldun
 
 1. In der App „Kurs hinzufügen“ tippen und in OneDrive die Kursdatei wählen. Die App liest Kurs, Fach, Schülerliste und Quartal.
 2. Stunde erfassen: Anwesenheit (da / k), Bewertung (++ bis --) und Besonderheiten.
-3. „Sichern“ tippen, im Teilen-Menü „In Dateien sichern“ wählen und den Ordner `Aktualisierungsdatei` neben der Kursdatei auswählen.
-4. In Excel auf den Knopf „Aktualisieren“ klicken (oder die Datei öffnen). Die Stunden landen in der Tabelle `SoMi`; eingelesene Dateien wandern nach `Aktualisierungsdatei/eingelesen`. Doppelte Zeilen (gleiche Eintrags-ID) werden übersprungen.
+3. „Sichern“ tippen, im Teilen-Menü „In Dateien sichern“ wählen und den gemeinsamen Ordner `Aktualisierungsdatei` auswählen (einer für alle Kurse, z. B. `Notenmanagement/Aktualisierungsdatei`).
+4. In Excel auf den Knopf „Aktualisieren“ klicken (oder die Datei öffnen). Das Makro sucht den Ordner neben der Kursdatei und bis zu drei Ordner darüber und liest nur Dateien des eigenen Kurses (Spalte `Kurs` = `Start!D5`). Die Stunden landen in der Tabelle `SoMi`; eingelesene Dateien wandern nach `Aktualisierungsdatei/eingelesen`. Doppelte Zeilen (gleiche Eintrags-ID) werden übersprungen.
 
 ## Dateien
 
@@ -17,6 +17,7 @@ Web-App zum Bewerten der sonstigen Mitarbeit pro Stunde, ohne Microsoft-Anmeldun
 - `xlsx.mini.min.js`: SheetJS 0.18.5 zum Lesen der Kursdatei (Apache-2.0)
 - `Aktualisieren.bas`: das Excel-Makro
 - `einrichten.ps1`: baut Makro und Knopf in Kursdateien ein und speichert sie als `.xlsm`
+- `makro-austauschen.ps1`: ersetzt das Makro in vorhandenen `.xlsm`-Kursdateien durch die neue Fassung
 
 ## Aufbau einer Kursdatei
 

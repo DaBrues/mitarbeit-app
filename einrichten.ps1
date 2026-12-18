@@ -3,7 +3,7 @@
 #  - fügt das Makro "Aktualisieren" ein und legt den Knopf "Aktualisieren" an,
 #  - speichert als .xlsm (Excel mit Makros) und entfernt die alte .xlsx,
 #  - stellt die Verknüpfung im Erwartungshorizont auf die neue .xlsm um,
-#  - legt neben der Kursdatei den Ordner "Aktualisierungsdatei" an.
+#  Den gemeinsamen Ordner "Aktualisierungsdatei" (z. B. Notenmanagement\Aktualisierungsdatei) legst du einmal selbst an.
 # Aufruf: powershell -ExecutionPolicy Bypass -File einrichten.ps1 -Ordner "C:\...\Testkurse"
 param(
   [Parameter(Mandatory = $true)][string]$Ordner,
@@ -41,7 +41,6 @@ try {
     $wb.SaveAs($neu, 52)
     $wb.Close($false)
     if (Test-Path $neu) { Remove-Item $f.FullName }
-    New-Item -ItemType Directory -Force -Path (Join-Path $f.DirectoryName "Aktualisierungsdatei") | Out-Null
     # Erwartungshorizont im selben Ordner auf die neue Datei umstellen
     Get-ChildItem -Path $f.DirectoryName -Filter "*Erwartungshorizont*.xlsx" | ForEach-Object {
       $eh = $xl.Workbooks.Open($_.FullName, 0)

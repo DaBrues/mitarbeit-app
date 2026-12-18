@@ -2,7 +2,9 @@ Attribute VB_Name = "Mitarbeit"
 Option Explicit
 
 ' Mitarbeit: liest die Dateien der App aus dem Ordner "Aktualisierungsdatei"
-' (neben dieser Excel-Datei) in die Tabelle "SoMi" im Reiter "Sonstige Mitarbeit" ein.
+' (gemeinsam für alle Kurse, z. B. Notenmanagement\Aktualisierungsdatei, oder neben dieser
+' Datei) in die Tabelle "SoMi" im Reiter "Sonstige Mitarbeit" ein. Gelesen werden nur
+' Dateien, deren Spalte "Kurs" zu Start!D5 passt.
 ' Eingelesene Dateien wandern in den Unterordner "eingelesen". Doppelte Einträge
 ' (gleiche Eintrags-ID) werden übersprungen.
 
@@ -30,14 +32,18 @@ End Sub
 
 ' modus 0 = Knopf, 1 = beim Öffnen, 2 = ohne Meldung
 Private Sub Einlesen(ByVal modus As Integer)
-    Dim pfad As String, datei As String, dateien As New Collection
-    Dim lo As ListObject, ids As Object, i As Long
+    Dim ordner As Collection, o As Variant, datei As String
+    Dim lo As ListObject, ids As Object, i As Long, kurs As String
     Dim nDateien As Long, nZeilen As Long, nDoppelt As Long, qMax As Long
 
     On Error GoTo Fehler
-    pfad = LokalerPfad(ThisWorkbook.Path) & "\" & ORDNER
-    If Dir(pfad, vbDirectory) = "" Then MkDir pfad
-    If Dir(pfad & "\" & ERLEDIGT, vbDirectory) = "" Then MkDir pfad & "\" & ERLEDIGT
+    Set ordner = AlleOrdner(LokalerPfad(ThisWorkbook.Path))
+    If ordner.Count = 0 Then
+        LetzteAnzahl = 0
+        If modus = 0 Then MsgBox "Kein Ordner """ & ORDNER & """ gefunden. Er muss neben dieser Datei oder in einem Ordner darüber liegen (z. B. Notenmanagement\" & ORDNER & ").", vbExclamation, "Aktualisieren"
+        Exit Sub
+    End If
+    kurs = Trim(CStr(ThisWorkbook.Worksheets("Start").Range("D5").Value))
 
     Set lo = ThisWorkbook.Worksheets(BLATT).ListObjects(TABELLE)
     Set ids = CreateObject("Scripting.Dictionary")
@@ -47,51 +53,59 @@ Private Sub Einlesen(ByVal modus As Integer)
         Next i
     End If
 
-    datei = Dir(pfad & "\*.csv")
-    Do While datei <> ""
-        dateien.Add datei
-        datei = Dir()
-    Loop
-    If dateien.Count = 0 Then
-        LetzteAnzahl = 0
-        If modus = 0 Then MsgBox "Keine neuen Stunden im Ordner """ & ORDNER & """.", vbInformation, "Aktualisieren"
-        Exit Sub
-    End If
-
     Application.ScreenUpdating = False
     qMax = Val(ThisWorkbook.Worksheets(BLATT).Range("D4").Value)
-    Dim d As Variant
-    For Each d In dateien
-        Dim inhalt As String, zeilen() As String, f() As String, z As Long
-        inhalt = LeseUtf8(pfad & "\" & d)
-        inhalt = Replace(inhalt, vbCrLf, vbLf)
-        zeilen = Split(inhalt, vbLf)
-        For z = 1 To UBound(zeilen)            ' Zeile 0 = Überschrift
-            If Trim(zeilen(z)) <> "" Then
-                f = Split(zeilen(z), ";")
-                If UBound(f) >= 7 Then
-                    If ids.Exists(f(7)) Then
-                        nDoppelt = nDoppelt + 1
-                    Else
-                        NeueZeile lo, f
-                        ids(f(7)) = True
-                        nZeilen = nZeilen + 1
-                        If Val(f(1)) > qMax Then qMax = Val(f(1))
-                    End If
-                End If
+    For Each o In ordner
+        Dim dateien As Collection, d As Variant
+        Set dateien = New Collection
+        datei = Dir(o & "\*.csv")
+        Do While datei <> ""
+            dateien.Add datei
+            datei = Dir()
+        Loop
+        For Each d In dateien
+            Dim inhalt As String, zeilen() As String, f() As String, z As Long, eigene As Boolean
+            inhalt = LeseUtf8(o & "\" & d)
+            inhalt = Replace(inhalt, vbCrLf, vbLf)
+            zeilen = Split(inhalt, vbLf)
+            eigene = True
+            If UBound(zeilen) >= 1 Then
+                f = Split(zeilen(1), ";")
+                If UBound(f) >= 8 Then eigene = (StrComp(Trim(f(8)), kurs, vbTextCompare) = 0)
             End If
-        Next z
-        Name pfad & "\" & d As pfad & "\" & ERLEDIGT & "\" & d
-        nDateien = nDateien + 1
-    Next d
+            If eigene Then
+                For z = 1 To UBound(zeilen)            ' Zeile 0 = Überschrift
+                    If Trim(zeilen(z)) <> "" Then
+                        f = Split(zeilen(z), ";")
+                        If UBound(f) >= 7 Then
+                            If ids.Exists(f(7)) Then
+                                nDoppelt = nDoppelt + 1
+                            Else
+                                NeueZeile lo, f
+                                ids(f(7)) = True
+                                nZeilen = nZeilen + 1
+                                If Val(f(1)) > qMax Then qMax = Val(f(1))
+                            End If
+                        End If
+                    End If
+                Next z
+                If Dir(o & "\" & ERLEDIGT, vbDirectory) = "" Then MkDir o & "\" & ERLEDIGT
+                If Dir(o & "\" & ERLEDIGT & "\" & d) <> "" Then Kill o & "\" & ERLEDIGT & "\" & d
+                Name o & "\" & d As o & "\" & ERLEDIGT & "\" & d
+                nDateien = nDateien + 1
+            End If
+        Next d
+    Next o
     If qMax > 0 Then ThisWorkbook.Worksheets(BLATT).Range("D4").Value = qMax
     LeereZeilenWeg lo
     Application.ScreenUpdating = True
-    Application.CalculateFull
+    If nZeilen > 0 Then Application.CalculateFull
 
     LetzteAnzahl = nZeilen
-    If modus = 0 Or (modus = 1 And nZeilen > 0) Then
-        MsgBox nDateien & IIf(nDateien = 1, " Datei", " Dateien") & " eingelesen, " & nZeilen & " neue Zeilen." & _
+    If nDateien = 0 Then
+        If modus = 0 Then MsgBox "Keine neuen Stunden für " & kurs & " im Ordner """ & ORDNER & """.", vbInformation, "Aktualisieren"
+    ElseIf modus = 0 Or (modus = 1 And nZeilen > 0) Then
+        MsgBox kurs & ": " & nDateien & IIf(nDateien = 1, " Stunde", " Stunden") & " eingelesen, " & nZeilen & " neue Zeilen." & _
             IIf(nDoppelt > 0, vbLf & nDoppelt & " Zeilen waren schon vorhanden und wurden übersprungen.", ""), vbInformation, "Aktualisieren"
     End If
     Exit Sub
@@ -101,6 +115,20 @@ Fehler:
     If modus = 2 Then Exit Sub
     MsgBox "Beim Einlesen ist ein Fehler aufgetreten:" & vbLf & Err.Description, vbExclamation, "Aktualisieren"
 End Sub
+
+' Sucht "Aktualisierungsdatei" neben der Datei und in bis zu drei Ordnern darüber.
+Private Function AlleOrdner(ByVal start As String) As Collection
+    Dim c As New Collection, p As String, k As Integer, pos As Long
+    p = start
+    For k = 0 To 3
+        If p = "" Then Exit For
+        If Dir(p & "\" & ORDNER, vbDirectory) <> "" Then c.Add p & "\" & ORDNER
+        pos = InStrRev(p, "\")
+        If pos <= 3 Then Exit For
+        p = Left(p, pos - 1)
+    Next k
+    Set AlleOrdner = c
+End Function
 
 Private Sub NeueZeile(lo As ListObject, f() As String)
     Dim r As ListRow, dt As Date

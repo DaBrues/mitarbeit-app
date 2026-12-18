@@ -2,9 +2,9 @@
    Datei-Weg ohne Microsoft-Anmeldung:
    1. Die Kursdatei (Excel) wird einmal aus OneDrive ausgewählt. Die App liest daraus Kurs, Fach,
       Schülerliste und das aktuelle Quartal.
-   2. Jede Stunde wird als CSV-Datei über „Teilen > In Dateien sichern“ in den Ordner
-      „Aktualisierungsdatei“ neben der Kursdatei gelegt.
-   3. Der Knopf „Aktualisieren“ in der Excel-Datei liest diese Dateien ein.
+   2. Jede Stunde wird als CSV-Datei über „Teilen > In Dateien sichern“ in den gemeinsamen
+      Ordner „Aktualisierungsdatei“ gelegt (einer für alle Kurse, z. B. Notenmanagement/Aktualisierungsdatei).
+   3. Der Knopf „Aktualisieren“ in jeder Kursdatei liest daraus die Zeilen ihres Kurses ein.
    Im Code stehen keine Schülerdaten. */
 {
 const RATE = ["++", "+", "o", "-", "--"];
@@ -78,25 +78,24 @@ $("pick").onchange = async e => {
 const clean = s => String(s ?? "").replace(/[;\r\n]+/g, " ").trim();
 const safeName = s => String(s).replace(/[\\/:*?"<>|]+/g, "-").trim();
 function csvOf(job) {
-  const head = "Datum;Quartal;Nachname;Vorname;Anwesend;Bewertung;Besonderheit;Eintrags-ID";
-  return "\uFEFF" + [head, ...job.rows.map(r => r.map(clean).join(";"))].join("\r\n") + "\r\n";
+  const head = "Datum;Quartal;Nachname;Vorname;Anwesend;Bewertung;Besonderheit;Eintrags-ID;Kurs";
+  return "\uFEFF" + [head, ...job.rows.map(r => [...r.slice(0, 8), job.kurs].map(clean).join(";"))].join("\r\n") + "\r\n";
 }
 const fileOf = job => new File([csvOf(job)], job.name, {type: "text/csv"});
 function download(files) {
   for (const f of files) { const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 }
 
-async function share(cid) {
-  const jobs = S.queue.filter(j => j.cid === cid);
+async function share() {
+  const jobs = S.queue.slice();
   if (!jobs.length) return;
   const files = jobs.map(fileOf);
-  const c = course(cid) || {kurs: jobs[0].kurs};
   try {
     if (navigator.canShare && navigator.canShare({files})) {
-      await navigator.share({files, title: `${c.kurs}: ${jobs.length} ${jobs.length === 1 ? "Stunde" : "Stunden"}`});
+      await navigator.share({files, title: `${jobs.length} ${jobs.length === 1 ? "Stunde" : "Stunden"}`});
     } else {
       download(files);
-      if (!await ask("Dateien heruntergeladen", `Lege ${files.length === 1 ? "die Datei" : "die Dateien"} in den Ordner „${ORDNER}“ von ${c.kurs}.`, "Erledigt", "Noch nicht")) return;
+      if (!await ask("Dateien heruntergeladen", `Lege ${files.length === 1 ? "die Datei" : "die Dateien"} in den Ordner „${ORDNER}“.`, "Erledigt", "Noch nicht")) return;
     }
   } catch (e) {
     if (e.name === "AbortError") { toast("Abgebrochen – die Stunde bleibt hier gespeichert"); return; }
@@ -156,8 +155,6 @@ function render() {
 }
 
 function home() {
-  const byCourse = {};
-  S.queue.forEach(j => { (byCourse[j.cid] = byCourse[j.cid] || []).push(j); });
   const pending = S.queue.length;
   $("app").innerHTML = `
   <div class="top"><h1>Mitarbeit</h1><button class="pill" id="man" style="min-height:44px">Kurse &amp; Einstellungen</button></div>
@@ -165,9 +162,8 @@ function home() {
     <span class="num">${pending}</span>
     <p>${pending ? (pending === 1 ? "Stunde ist noch nicht in OneDrive gesichert." : "Stunden sind noch nicht in OneDrive gesichert.") : "Alle Stunden sind in OneDrive gesichert."}</p>
   </div>
-  ${Object.entries(byCourse).map(([cid, js]) => `
-    <div class="queue"><button class="main" data-share="${esc(cid)}">${esc(js[0].kurs)}: ${js.length} ${js.length === 1 ? "Stunde" : "Stunden"} sichern</button></div>`).join("")}
-  ${pending ? `<p class="note">Im Teilen-Menü „In Dateien sichern“ wählen, dann OneDrive › Kursordner › „${ORDNER}“.</p>` : ""}
+  ${pending ? `<div class="queue"><button class="main" id="share">${pending === 1 ? "Stunde" : `Alle ${pending} Stunden`} sichern</button></div>
+    <p class="note">${esc([...new Set(S.queue.map(j => j.kurs))].join(", "))}. Im Teilen-Menü „In Dateien sichern“ wählen, dann OneDrive › Notenmanagement › „${ORDNER}“. iOS merkt sich den Ordner fürs nächste Mal.</p>` : ""}
   <h2 style="margin:18px 0 12px">Kurs wählen</h2>
   ${S.courses.length ? `<div class="courses">${S.courses.map(c => `
     <button class="course" data-c="${esc(c.id)}"><b>${esc(c.kurs)}</b>
@@ -175,7 +171,7 @@ function home() {
     : `<p>Noch kein Kurs da. Tippe auf „Kurs hinzufügen“ und wähle in OneDrive die Excel-Datei des Kurses.</p>`}
   <div class="links"><button class="ghost" id="add">Kurs hinzufügen</button><button class="ghost" id="logb">Gesicherte Stunden</button></div>`;
   document.querySelectorAll("[data-c]").forEach(b => b.onclick = () => start(b.dataset.c));
-  document.querySelectorAll("[data-share]").forEach(b => b.onclick = () => share(b.dataset.share));
+  $("share") && ($("share").onclick = share);
   $("add").onclick = () => pickFile(null);
   $("logb").onclick = () => { view = "log"; render(); };
   $("man").onclick = () => { view = "manage"; render(); };
@@ -274,7 +270,7 @@ async function finish() {
   const open = list.filter(s => D.rows[s.i].a === "da" && !D.rows[s.i].r);
   const msg = open.length
     ? `${open.length} ${open.length === 1 ? "Person ist" : "Personen sind"} noch ohne Bewertung (z. B. ${open[0].v} ${open[0].n}). Trotzdem speichern?`
-    : `Die Stunde vom ${deDate(D.date)} wird gespeichert. Danach sicherst du sie in den Ordner „${ORDNER}“ von ${c.kurs}.`;
+    : `Die Stunde vom ${deDate(D.date)} wird gespeichert. Danach sicherst du sie in den Ordner „${ORDNER}“.`;
   if (!await ask("Stunde speichern?", msg, "Speichern")) return;
   const id = uid(), now = new Date();
   const rows = list.map((s, k) => { const R = D.rows[s.i]; return [D.date, c.quartal, s.n, s.v, R.a, R.a === "k" ? "" : R.r, R.b.join(", "), `${id}-${k + 1}`]; });
