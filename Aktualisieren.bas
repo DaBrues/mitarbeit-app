@@ -149,6 +149,8 @@ Private Sub NeueZeile(lo As ListObject, f() As String)
     r.Range.Cells(1, 6).Value = f(5)
     r.Range.Cells(1, 7).Value = f(6)
     r.Range.Cells(1, 8).Value = f(7)
+    r.Range.HorizontalAlignment = -4108          ' zentriert
+    r.Range.Cells(1, 7).HorizontalAlignment = -4131   ' Besonderheit linksbündig
 End Sub
 
 Private Sub LeereZeilenWeg(lo As ListObject)
